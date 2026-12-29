@@ -3,9 +3,11 @@ package com.sarthak.documentapi.service;
 
 import com.sarthak.documentapi.entity.User;
 import com.sarthak.documentapi.repository.UserRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Locale;
 
@@ -24,10 +26,14 @@ public class UserService {
 
     @Transactional
     public User registerUser(String name, String email, String rawPassword) {
+
         String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
 
         if (userRepository.existsByEmail(normalizedEmail)) {
-            throw new IllegalArgumentException("Email is already registered");
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Email is already registered"
+            );
         }
 
         User user = new User();
@@ -39,17 +45,24 @@ public class UserService {
     }
 
     public User authenticateUser(String email, String rawPassword) {
+
         String normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
 
         User user = userRepository.findByEmail(normalizedEmail)
                 .orElseThrow(() ->
-                        new IllegalArgumentException("Invalid email or password"));
+                        new ResponseStatusException(
+                                HttpStatus.UNAUTHORIZED,
+                                "Invalid email or password"
+                        )
+                );
 
         if (!passwordEncoder.matches(rawPassword, user.getPassword())) {
-            throw new IllegalArgumentException("Invalid email or password");
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Invalid email or password"
+            );
         }
 
         return user;
     }
 }
-

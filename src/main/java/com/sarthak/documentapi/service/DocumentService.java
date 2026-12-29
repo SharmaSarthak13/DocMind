@@ -1,6 +1,13 @@
 
 package com.sarthak.documentapi.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import java.nio.file.InvalidPathException;
+
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
 import com.sarthak.documentapi.dto.DocumentResponse;
 import com.sarthak.documentapi.entity.Document;
 import com.sarthak.documentapi.entity.User;
@@ -33,6 +40,9 @@ import java.util.zip.ZipInputStream;
 @Service
 public class DocumentService {
 
+
+    private static final Logger logger =
+            LoggerFactory.getLogger(DocumentService.class);
     private final DocumentRepository documentRepository;
     private final UserRepository userRepository;
     private final Path storageDirectory;
@@ -47,6 +57,54 @@ public class DocumentService {
         this.storageDirectory = Paths.get(storageLocation)
                 .toAbsolutePath()
                 .normalize();
+    }
+
+    private Path resolveStoredPath(String storedPath) {
+
+        if (storedPath == null || storedPath.isBlank()) {
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Invalid stored file path"
+            );
+        }
+
+        try {
+            Path filePath = Paths.get(storedPath)
+                    .toAbsolutePath()
+                    .normalize();
+
+            if (!filePath.startsWith(storageDirectory)
+                    || filePath.equals(storageDirectory)) {
+                throw new ResponseStatusException(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "Stored file path is outside the storage directory"
+                );
+            }
+
+            return filePath;
+
+        } catch (InvalidPathException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Invalid stored file path"
+            );
+        }
+    }
+
+    private void deleteFileQuietly(Path filePath, String operation) {
+
+        try {
+            Files.deleteIfExists(filePath);
+
+        } catch (IOException | RuntimeException exception) {
+
+            logger.error(
+                    "Could not delete file during {}: {}",
+                    operation,
+                    filePath,
+                    exception
+            );
+        }
     }
 
     private User getUser(String email) {
@@ -282,6 +340,22 @@ public class DocumentService {
             Files.createDirectories(storageDirectory);
             file.transferTo(destination);
 
+            TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+
+                        @Override
+                        public void afterCompletion(int status) {
+
+                            if (status != STATUS_COMMITTED) {
+                                deleteFileQuietly(
+                                        destination,
+                                        "upload transaction rollback"
+                                );
+                            }
+                        }
+                    }
+            );
+
             Document document = new Document();
             document.setFileName(originalName);
             document.setStoragePath(destination.toString());
@@ -321,28 +395,35 @@ public class DocumentService {
     }
 
     @Transactional
-    public void deleteDocument(String email, Long documentId) {
+    public void deleteDocument(String email, Long id) {
+
         User user = getUser(email);
 
         Document document = documentRepository
-                .findByIdAndUser_Id(documentId, user.getId())
+                .findByIdAndUser_Id(id, user.getId())
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Document not found"
                 ));
 
-        try {
-            Files.deleteIfExists(Paths.get(document.getStoragePath()));
-        } catch (IOException exception) {
-            throw new ResponseStatusException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Could not delete the stored file"
-            );
-        }
+        Path filePath = resolveStoredPath(document.getStoragePath());
 
         documentRepository.delete(document);
-    }
 
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+
+                    @Override
+                    public void afterCommit() {
+
+                        deleteFileQuietly(
+                                filePath,
+                                "document deletion"
+                        );
+                    }
+                }
+        );
+    }
     private DocumentResponse toResponse(Document document) {
         return new DocumentResponse(
                 document.getId(),

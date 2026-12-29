@@ -1,15 +1,28 @@
 
 package com.sarthak.documentapi.security;
 
+import com.sarthak.documentapi.exception.ApiErrorResponse;
+
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
+
+
+import com.sarthak.documentapi.exception.ApiErrorResponse;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import tools.jackson.databind.json.JsonMapper;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.User;
@@ -17,19 +30,26 @@ import org.springframework.security.web.authentication.WebAuthenticationDetailsS
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import tools.jackson.databind.json.JsonMapper;
+
 import javax.crypto.SecretKey;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final SecretKey signingKey;
+    private final JsonMapper jsonMapper;
 
     public JwtAuthenticationFilter(
-            @org.springframework.beans.factory.annotation.Value("${app.jwt.secret}")
-            String secret) {
+            @Value("${app.jwt.secret}") String secret,
+            JsonMapper jsonMapper) {
+
         byte[] keyBytes = io.jsonwebtoken.io.Decoders.BASE64.decode(secret);
         this.signingKey = io.jsonwebtoken.security.Keys.hmacShaKeyFor(keyBytes);
+        this.jsonMapper = jsonMapper;
     }
 
     @Override
@@ -58,23 +78,44 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String email = claims.getSubject();
 
             if (email != null
+                    && !email.isBlank()
                     && SecurityContextHolder.getContext().getAuthentication() == null) {
 
+                var user = User.withUsername(email)
+                        .password("")
+                        .authorities("ROLE_USER")
+                        .build();
+
                 var authentication = new UsernamePasswordAuthenticationToken(
-                        User.withUsername(email).password("").authorities("ROLE_USER").build(),
+                        user,
                         null,
-                        User.withUsername(email).password("").authorities("ROLE_USER").build()
-                                .getAuthorities()
+                        user.getAuthorities()
                 );
 
                 authentication.setDetails(
-                        new WebAuthenticationDetailsSource().buildDetails(request));
+                        new WebAuthenticationDetailsSource().buildDetails(request)
+                );
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             }
 
         } catch (JwtException | IllegalArgumentException exception) {
-            response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "Invalid or expired JWT");
+
+            SecurityContextHolder.clearContext();
+
+            ApiErrorResponse error = new ApiErrorResponse(
+                    Instant.now(),
+                    HttpServletResponse.SC_UNAUTHORIZED,
+                    "Unauthorized",
+                    "Invalid or expired JWT",
+                    request.getRequestURI()
+            );
+
+            response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+            response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+
+            jsonMapper.writeValue(response.getOutputStream(), error);
             return;
         }
 

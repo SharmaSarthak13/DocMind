@@ -1,7 +1,8 @@
 
 package com.sarthak.documentapi.dto;
 
-public class AuthResponse {
+public class
+        AuthResponse {
 
     private String token;
     private String tokenType;

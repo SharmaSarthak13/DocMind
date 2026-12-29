@@ -50,3 +50,6 @@ target/
 # OS files
 .DS_Store
 Thumbs.db
+
+# DocMind uploaded documents
+uploads/

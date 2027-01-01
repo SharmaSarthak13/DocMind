@@ -1,4 +1,3 @@
-
 package com.sarthak.documentapi.entity;
 
 import jakarta.persistence.*;
@@ -27,6 +26,10 @@ public class Document {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "folder_id")
+    private Folder folder;
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime uploadedAt = LocalDateTime.now();
@@ -76,6 +79,14 @@ public class Document {
 
     public void setUser(User user) {
         this.user = user;
+    }
+
+    public Folder getFolder() {
+        return folder;
+    }
+
+    public void setFolder(Folder folder) {
+        this.folder = folder;
     }
 
     public LocalDateTime getUploadedAt() {

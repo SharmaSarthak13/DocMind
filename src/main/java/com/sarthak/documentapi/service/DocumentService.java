@@ -36,6 +36,10 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.UrlResource;
+import com.sarthak.documentapi.dto.DocumentDownload;
+
 
 @Service
 public class DocumentService {
@@ -430,7 +434,51 @@ public class DocumentService {
                 document.getFileName(),
                 document.getContentType(),
                 document.getFileSize(),
-                document.getUploadedAt()
+                document.getUploadedAt(),
+                document.getFolder() == null
+                        ? null : document.getFolder().getId(),
+                document.getFolder() == null
+                        ? null : document.getFolder().getName()
         );
     }
+
+
+    @Transactional(readOnly = true)
+    public DocumentDownload downloadDocument(String email, Long id) {
+
+        User user = getUser(email);
+
+        Document document = documentRepository
+                .findByIdAndUser_Id(id, user.getId())
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Document not found"
+                ));
+
+        Path filePath = resolveStoredPath(document.getStoragePath());
+
+        try {
+            Resource resource = new UrlResource(filePath.toUri());
+
+            if (!resource.exists() || !resource.isReadable()) {
+                throw new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Stored document file not found"
+                );
+            }
+
+            return new DocumentDownload(
+                    resource,
+                    document.getFileName(),
+                    document.getContentType()
+            );
+
+        } catch (IOException exception) {
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Could not read the document"
+            );
+        }
+    }
+
 }
